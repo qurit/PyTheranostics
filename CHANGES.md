@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- IBSI-SUV compliant PET SUV computation (`pytheranostics.dicomtools.pet_to_suv`)
+  for classic and Enhanced PET DICOM, covering BQML, CNTS (Philips), GML and
+  CM2ML units, START/ADMIN/NONE decay correction, vendor reference times,
+  midnight-crossing and multi-day uptake. Validated against all 58 IBSI-SUV
+  digital reference objects (`tests/test_suv_ibsi_validation.py`).
+
 ## [0.3.0] - 2026-11-14
 
 This is the first release since 0.1 and covers roughly 350 commits, so the
