@@ -54,7 +54,7 @@ tx.plots.plot_dose_distribution(dose)
 ## Documentation
 
 For detailed documentation, visit our [documentation page](https://pytheranostics.readthedocs.io/).
-
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24990039.svg)](https://doi.org/10.5281/zenodo.24990039)
 ## Contributing
 
 We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details.
