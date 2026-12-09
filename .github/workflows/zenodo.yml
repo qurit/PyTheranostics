@@ -40,15 +40,17 @@ jobs:
       AUTO_PUBLISH: ${{ vars.ZENODO_AUTO_PUBLISH || 'false' }}
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
-      - name: Check out the release
+      # Metadata (.zenodo.json) is read from the checked-out branch, so older
+      # tags made before .zenodo.json existed can still be archived by hand.
+      - name: Check out the repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          fetch-depth: 0
 
-      - name: Build source archive
+      - name: Build source archive of the tag
         run: |
           NAME="${GITHUB_REPOSITORY#*/}-${TAG}"
-          git archive --format=zip --prefix="${NAME}/" -o "${NAME}.zip" HEAD
+          git archive --format=zip --prefix="${NAME}/" -o "${NAME}.zip" "refs/tags/${TAG}"
           echo "ZIP=${NAME}.zip" >> "$GITHUB_ENV"
 
       - name: Upload to Zenodo
