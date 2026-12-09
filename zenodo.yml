@@ -1,0 +1,116 @@
+# Archives each GitHub release of this repository on Zenodo and gets a DOI.
+# Uses the Zenodo API directly, so it does not depend on Zenodo's GitHub sync.
+#
+# Setup (once):
+#   1. Zenodo > Applications > Personal access tokens > New token
+#      Scopes: deposit:write and deposit:actions
+#   2. GitHub repo > Settings > Secrets and variables > Actions
+#      Secret:   ZENODO_TOKEN = <the token>
+#   3. Put .zenodo.json (metadata: title, creators, license...) in the repo root.
+#
+# Optional repository variables (same settings page, "Variables" tab):
+#   ZENODO_RECORD_ID     Id of the published Zenodo record. Leave empty for the
+#                        first release; set it afterwards so later releases are
+#                        added as new versions under the same concept DOI.
+#   ZENODO_AUTO_PUBLISH  "true" to publish automatically. Default: leave a draft
+#                        on Zenodo for you to review and publish by hand.
+#   ZENODO_URL           https://sandbox.zenodo.org to test (needs a sandbox token).
+
+name: Archive release on Zenodo
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to archive (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  zenodo:
+    runs-on: ubuntu-latest
+    env:
+      ZENODO_URL: ${{ vars.ZENODO_URL || 'https://zenodo.org' }}
+      ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN }}
+      ZENODO_RECORD_ID: ${{ vars.ZENODO_RECORD_ID }}
+      AUTO_PUBLISH: ${{ vars.ZENODO_AUTO_PUBLISH || 'false' }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out the release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Build source archive
+        run: |
+          NAME="${GITHUB_REPOSITORY#*/}-${TAG}"
+          git archive --format=zip --prefix="${NAME}/" -o "${NAME}.zip" HEAD
+          echo "ZIP=${NAME}.zip" >> "$GITHUB_ENV"
+
+      - name: Upload to Zenodo
+        run: |
+          set -euo pipefail
+          API="$ZENODO_URL/api"
+          AUTH="Authorization: Bearer $ZENODO_TOKEN"
+          zcurl() { curl --fail-with-body -sS -H "$AUTH" "$@"; }
+
+          if [ -z "$ZENODO_TOKEN" ]; then
+            echo "::error::Secret ZENODO_TOKEN is not set"; exit 1
+          fi
+          if [ ! -f .zenodo.json ]; then
+            echo "::error::.zenodo.json not found in the repository root"; exit 1
+          fi
+
+          if [ -z "$ZENODO_RECORD_ID" ]; then
+            echo "No ZENODO_RECORD_ID: creating a new Zenodo record"
+            DRAFT=$(zcurl -X POST -H "Content-Type: application/json" -d '{}' \
+              "$API/deposit/depositions")
+            DRAFT_URL=$(echo "$DRAFT" | jq -r '.links.self')
+          else
+            echo "Adding a new version to Zenodo record $ZENODO_RECORD_ID"
+            LATEST=$(zcurl -L "$API/records/$ZENODO_RECORD_ID/versions/latest" | jq -r '.id')
+            NV=$(zcurl -X POST "$API/deposit/depositions/$LATEST/actions/newversion")
+            DRAFT_URL=$(echo "$NV" | jq -r '.links.latest_draft')
+            DRAFT=$(zcurl "$DRAFT_URL")
+            # Remove files carried over from the previous version
+            for FID in $(echo "$DRAFT" | jq -r '.files[]?.id'); do
+              zcurl -X DELETE "$DRAFT_URL/files/$FID"
+            done
+          fi
+
+          DEP_ID=$(echo "$DRAFT" | jq -r '.id')
+          BUCKET=$(echo "$DRAFT" | jq -r '.links.bucket')
+
+          echo "Uploading $ZIP"
+          zcurl -X PUT --upload-file "$ZIP" "$BUCKET/$ZIP" > /dev/null
+
+          echo "Setting metadata from .zenodo.json"
+          jq --arg v "$TAG" \
+             --arg d "$(date -u +%F)" \
+             --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$TAG" \
+             '{metadata: (. + {
+                 upload_type: "software",
+                 version: $v,
+                 publication_date: $d,
+                 related_identifiers: ((.related_identifiers // [])
+                   + [{identifier: $url, relation: "isSupplementTo"}])
+               })}' .zenodo.json > metadata.json
+          zcurl -X PUT -H "Content-Type: application/json" -d @metadata.json \
+            "$API/deposit/depositions/$DEP_ID" > /dev/null
+
+          if [ "$AUTO_PUBLISH" = "true" ]; then
+            RES=$(zcurl -X POST "$API/deposit/depositions/$DEP_ID/actions/publish")
+            DOI=$(echo "$RES" | jq -r '.doi')
+            MSG="Published $TAG on Zenodo. DOI: $DOI (record $DEP_ID)"
+          else
+            MSG="Draft for $TAG is ready to review and publish: $ZENODO_URL/uploads/$DEP_ID"
+          fi
+          echo "$MSG"
+          echo "$MSG" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$ZENODO_RECORD_ID" ]; then
+            echo "After publishing, set repository variable ZENODO_RECORD_ID=$DEP_ID" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

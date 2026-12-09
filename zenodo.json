@@ -1,0 +1,23 @@
+{
+  "title": "PyTheranostics",
+  "description": "PyTheranostics is a tool to help researchers develop and implement tools for personalized procedures in radiotheranostics.",
+  "creators": [
+    {
+      "name": "Yousefirizi, Fereshteh",
+      "affiliation": "BC Cancer Research Institute",
+      "orcid": "0000-0001-5261-6163"
+    },
+    {
+      "name": "Lastname, Firstname",
+      "affiliation": "Institution"
+    }
+  ],
+  "license": "apache-2.0",
+  "access_right": "open",
+  "keywords": [
+    "theranostics",
+    "dosimetry",
+    "nuclear medicine",
+    "radiopharmaceutical therapy"
+  ]
+}
